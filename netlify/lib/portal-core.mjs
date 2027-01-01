@@ -14,7 +14,7 @@ const num = (v, min = 1) => { const n = Number(v); if (!Number.isInteger(n) || n
 const ph10 = v => { const p = dig(v); if (!/^\d{10}$/.test(p)) no("Please enter a 10 digit mobile number."); return p; };
 const one = (v, a) => a.includes(v) ? v : no("Please choose from the list.");
 
-export function makePortal({ store, files, setupHash, setupEnd }) {
+export function makePortal({ store, files, setupHash, setupEnd, otp }) {
   // save with a check that nobody else changed the same record in between
   async function change(key, empty, fn) {
     for (let i = 0; i < 12; i++) {
@@ -35,6 +35,15 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
     const c = d[name] ?? [0, now + ms]; if (c[0] >= max) return false; if (add) { c[0]++; d[name] = c; } return true;
   });
   const limit = async (who, name, max, ms, add) => { if (!await count(who, name, max, ms, add)) no("Too many tries. Please wait some time, or call 77992 99297.", 429); };
+  // one time code on WhatsApp. Limits keep the cost small and stop misuse.
+  async function sendOtp(p, ip) {
+    await limit("otp" + p, "day", 5, 864e5); await limit(ip, "otp", 10, 864e5); await limit("all", "otp", 100, 864e5);
+    const r = await otp.send(p); if (r !== "ok") console.error("otp not sent:", r); return r === "ok";
+  }
+  async function checkOtp(p, code) {
+    const k = String(code ?? "").replace(/\D/g, ""); if (k.length !== 6) no("Please enter the 6 digit OTP."); await limit("otp" + p, "wrong", 10, 864e5, 0);
+    const v = await otp.verify(p, k); if (v === null) no("Could not check the OTP. Please try again.", 502); if (!v) { await count("otp" + p, "wrong", 10, 864e5); no("Wrong OTP, or its time is over."); }
+  }
   const ck = (n, v, age) => `${n}=${v}; Path=/api/portal; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
   async function session(s, dev) {
     const t = tok(), life = s.r === "cust" ? 432e5 : 2592e6; await store.set("s/" + sha(t), { ...s, exp: Date.now() + life }, {});
@@ -45,8 +54,8 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
     const dv = c.vd ? sha(c.vd) : "", st = s.r === "emp" && d.staff.find(x => x.id === s.id);
     const ok = s.exp > Date.now() && (s.r === "cust" ? (s.ph ? mine(d, s.ph).length || d.pr.some(p => p.ph === s.ph) : d.pr.some(p => s.ids.includes(p.id))) : s.r === "owner" ? d.od.some(x => x.h === dv) : st && st.on && st.h && st.h === dv);
     if (!ok) { await store.del(k); return null; }
-    if (s.ph) { const L = d.pr.filter(p => p.ph === s.ph); return { ...s, k, dv, ids: L.map(p => p.id), code: L[0]?.code ?? "", lead: L.length ? 0 : 1 }; }
-    return { ...s, k, n: s.r === "emp" ? st.name : s.n, dv };
+    if (s.ph) { const L = d.pr.filter(p => p.ph === s.ph); return { ...s, k, dv, ids: L.map(p => p.id), last: s.ph.slice(-2), code: L[0]?.code ?? "", lead: L.length ? 0 : 1 }; }
+    return { ...s, k, n: s.r === "emp" ? st.name : s.n, dv, last: s.r === "cust" ? d.pr.find(p => s.ids.includes(p.id)).ph.slice(-2) : "" };
   }
   // each login gets only its own part of the data
   function view(d, m) {
@@ -60,7 +69,7 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
     return { ...B, pr: d.pr.filter(p => m.ids.includes(p.id)).map(p => m.full ? { id: p.id, code: p.code, key: p.key, name: p.name, svc: p.svc, stage: p.stage, docs: p.docs, fee: p.fee, pay: p.pay, no: p.no, exp: p.exp, msg: p.msg, files: f(p).filter(x => x.ok) }
       : { id: p.id, code: p.code, svc: p.svc, stage: p.stage, docs: p.docs, files: [], pay: [], msg: [], fee: 0 }) };
   }
-  const pub = m => ({ r: m.r, n: m.r === "cust" ? (m.full ? m.n : m.lead ? m.n ?? "" : m.code) : m.n, by: m.by, full: m.full, ...(m.lead ? { lead: 1, ph: m.ph } : {}) });
+  const pub = m => ({ r: m.r, n: m.r === "cust" ? (m.full ? m.n : m.lead ? m.n ?? "" : m.code) : m.n, by: m.by, full: m.full, ...(otp && m.r === "cust" && !m.full && !m.lead ? { otp: 1, last: m.last } : {}), ...(m.lead ? { lead: 1, ph: m.ph } : {}) });
   const log = (d, w, x) => { d.log.unshift({ w, d: x, t: day() + " " + clk() }); d.log.length = Math.min(d.log.length, 60); };
   const addEnq = (d, e) => { if (!d.enq.some(x => x.ph === e.ph && !["Won", "Lost"].includes(x.st))) d.enq.unshift({ id: ++d.id, st: "New", fu: day(), at: day(), note: "", ...e }); };
 
@@ -73,6 +82,8 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
     },
     async login(o, c, ip) {
       await limit(ip, "login", 40, 36e5); const p = ph10(o.v), t = c.vd || tok(), h = sha(t); let out;
+      // a new phone gets an OTP; if it cannot be sent, the owner allows the phone as before
+      if (otp && !o.noOtp) { const d = await load(), s = o.role === "owner" ? OWN.includes(p) && { h: d.od.find(x => x.h === h)?.h } : d.staff.find(x => x.em === p && x.on); if (!s) no("This number is not allowed to log in.", 403); if (s.h !== h && await sendOtp(p, ip)) return { ck: [ck("vd", t, 34e6)], body: { otp: 1 } }; }
       await db(d => {
         out = null; const ask = x => x?.h === h ? x : { h, mk: code4(), at: clk(), n: str(o.name, 40) };
         if (o.role === "owner") { if (!OWN.includes(p)) no("This number is not allowed to log in.", 403); if (d.od.some(x => x.h === h)) { log(d, "Ajay", "Owner"); out = { s: { r: "owner", n: "Ajay" } }; } else { d.oreq = ask(d.oreq); out = { mk: d.oreq.mk }; } return; }
@@ -80,6 +91,15 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
         if (s.h === h) { log(d, s.name, "Employee"); out = { s: { r: "emp", id: s.id } }; } else { s.req = ask(s.req); out = { mk: s.req.mk }; }
       });
       return out.s ? { ck: await session(out.s, t) } : { ck: [ck("vd", t, 34e6)], body: { wait: out.mk } };
+    },
+    async otp(o, c, ip) {
+      await limit(ip, "login", 40, 36e5); if (!otp || !c.vd) no("Please log in again."); const p = ph10(o.v), h = sha(c.vd), d = await load();
+      const ok = x => o.role === "owner" ? OWN.includes(p) : x.staff.some(s => s.em === p && s.on); if (!ok(d)) no("This number is not allowed to log in.", 403); await checkOtp(p, o.code); let s;
+      await db(x => {
+        if (!ok(x)) no("This number is not allowed to log in.", 403);
+        if (o.role === "owner") { if (!x.od.some(y => y.h === h)) x.od.push({ id: ++x.id, h, n: str(o.name, 40) || "Phone", d: day() }); x.oreq = null; log(x, "Ajay", "Owner, new phone with OTP"); s = { r: "owner", n: "Ajay" }; }
+        else { const e = x.staff.find(y => y.em === p && y.on); e.h = h; delete e.req; log(x, e.name, "Employee, new phone with OTP"); s = { r: "emp", id: e.id }; }
+      }); return { ck: await session(s, c.vd) };
     },
     async cust(o, c, ip) {
       await limit(ip, "look", 40, 36e5); await limit(ip, "wrong", 10, 9e5, 0); const v = str(o.v, 40), d = await load(); let L, by = "ph";
@@ -167,6 +187,10 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
           const w = "file" + m.ids[0]; await limit(w, "wrong", 15, 864e5, 0); await limit(ip, "wrong", 10, 9e5, 0); const mine = d.pr.filter(p => m.ids.includes(p.id));
           const hit = m.by === "ph" ? mine.find(p => fid(p) === nid(o.k)) : mine.find(p => p.ph === dig(o.k));
           if (!hit) { await count(w, "wrong", 15, 864e5); await count(ip, "wrong", 10, 9e5); no("nomatch"); }
+          const s = { r: "cust", n: hit.name, code: hit.code, by: m.by, full: 1, ids: d.pr.filter(p => p.ph === hit.ph).map(p => p.id), exp: m.exp }; await store.set(m.k, s, {}); m = { ...m, ...s };
+        } else if (op === "wsend" && otp && !m.full && !m.lead) { if (!await sendOtp(d.pr.find(p => m.ids.includes(p.id)).ph, ip)) no("nosend", 502); }
+        else if (op === "wver" && otp && !m.full && !m.lead) {
+          const hit = d.pr.find(p => m.ids.includes(p.id)); await checkOtp(hit.ph, o.k);
           const s = { r: "cust", n: hit.name, code: hit.code, by: m.by, full: 1, ids: d.pr.filter(p => p.ph === hit.ph).map(p => p.id), exp: m.exp }; await store.set(m.k, s, {}); m = { ...m, ...s };
         } else if (op === "msg") { await limit("msg" + m.ids[0], "msg", 20, 864e5); await db(x => { P(x, m, o.id).msg.push({ by: "c", t: str(o.t, 1500, 1), d: day() }); }); }
         else if (op === "ask" && m.lead) { await limit(ip, "ask", 15, 864e5); await limit("ask" + m.ph, "ask", 6, 864e5); const t = str(o.t, 1000, 1); await db(x => { const e = mine(x, m.ph)[0] || no("Not found.", 404); (e.msg ??= []).push({ t, d: day() }); e.mn = 1; }); }
