@@ -158,6 +158,7 @@ export function makePortal({ store, files, setupHash, setupEnd, otp }) {
   return async function handle(req, ip) {
     try {
       const url = new URL(req.url), c = Object.fromEntries((req.headers.get("cookie") ?? "").split(/; */).map(x => x.split("=")).filter(x => x.length === 2));
+      if (req.method === "GET" && url.searchParams.has("status")) return res({ otp: !!otp });
       if (req.method === "GET") { // open a drawing
         const d = await load(), m = await who(c, d); if (!m) no("Please log in again.", 401);
         const p = P(d, m, url.searchParams.get("p")), f = at(p.files, url.searchParams.get("f")); if (m.r === "cust" && !f.ok) no("Not found.", 404);
