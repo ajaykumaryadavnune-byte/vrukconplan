@@ -87,6 +87,8 @@ if(s==="NC"){await api("msg",{id:i,t:o.t});draw();return toast(tr("Message sent.
 if(s==="NP"){await api("NP",{...o,enq:i});draw();oP(D.pr[0].id);return toast("Project started. Send the file ID to the customer.")}
 if(s==="NM"){await api("NM",o);draw();return rec(+o.p,D.pr.find(x=>x.id==o.p).pay.at(-1).id)}
 await api(s,{...o,id:i});draw();if(["NO","EW"].includes(s))oP(i);else dg.close();toast("Saved.")}catch(x){oops(x,f)}});
+/* a new person from the login page also goes to the enquiry sheet and mail, like the website form */
+const mail=o=>fetch("https://script.google.com/macros/s/AKfycbwxWZ6Ds0QS7bNAq1GodR03_fPeUGn-waC0uqIMra-C17Pb2R3DJ4A819Gk5YlfKS-sdg/exec",{method:"POST",mode:"no-cors",keepalive:true,headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(o)}).catch(()=>{});
 /* login */
 const er=$("#er"),show=s=>["#s0","#s1","#s2","#s3","#s4"].forEach(x=>$(x).hidden=x!==s);let key="";
 function setR(){$$("[data-w]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.w===role));const m=$("#em"),c=role==="cust";$("#ll span").textContent=c?"Mobile number or file ID / మొబైల్ నంబర్ లేదా ఫైల్ ID":"Mobile number";m.type=c?"text":"tel";m.inputMode=c?"text":"numeric";m.autocomplete="tel";$("#lp").textContent=c?"See the stage of your work. No password needed. / మీ పని ఏ దశలో ఉందో చూడండి. పాస్‌వర్డ్ అవసరం లేదు.":"Only your mobile number, on a phone that is allowed.";$("#sb").textContent=c?"Open my file / నా ఫైల్ తెరవండి":"Log in";er.textContent=""}
@@ -95,7 +97,7 @@ function shut(m=""){$("#toast").hidden=true;if(dg.open)dg.close();D={enq:[],pr:[
 const dev=()=>{const u=navigator.userAgent;return(/iPhone|iPad/.test(u)?"iPhone":/Android/.test(u)?"Android phone":/Windows/.test(u)?"Windows computer":/Mac/.test(u)?"Mac computer":"Computer")};
 async function enter(){if(busy)return;er.textContent="";const v=$("#em").value.trim();try{
 if(!$("#s0").hidden){await api("setup",{key,name:$("#dn").value});key="";return into()}
-if(!$("#s3").hidden){await api("join",{ph:v,n:$("#nn").value,pl:$("#np").value.trim()&&$("#np").value.trim()+", "+$("#nd").value,svc:$("#nw").value,ok:$("#nc").checked?1:0});$("#nn").value=$("#np").value="";$("#nc").checked=false;return show("#s4")}
+if(!$("#s3").hidden){await api("join",{ph:v,n:$("#nn").value,pl:$("#np").value.trim()&&$("#np").value.trim()+", "+$("#nd").value,svc:$("#nw").value,ok:$("#nc").checked?1:0});mail({name:$("#nn").value.trim(),phone:v,email:"",service:$("#nw").value,location:$("#np").value.trim()+", "+$("#nd").value,message:"Came from the customer login page"});$("#nn").value=$("#np").value="";$("#nc").checked=false;return show("#s4")}
 if(!$("#s4").hidden)return show("#s1");
 if(role==="cust"){const j=await api("cust",{v});if(j.fresh){$("#nw").innerHTML=opt(SV);$("#nd").innerHTML=opt(DS);show("#s3");$("#nn").focus();return}return into()}
 const w=!$("#s2").hidden,j=await api("login",{role,v,name:dev()});if(j.wait){$("#mk").textContent=j.wait;show("#s2");if(w)er.textContent="Not allowed yet. Please call Ajay.";return}into()}catch(x){er.textContent=x.message}}
