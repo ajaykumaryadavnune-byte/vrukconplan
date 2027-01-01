@@ -26,6 +26,7 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
     }
     no("Too busy. Please try again.", 503);
   }
+  const mine = (d, p) => d.enq.filter(e => e.ph === p && e.st !== "Lost");
   const load = async () => ({ ...structuredClone(EMPTY), ...(await store.get("db"))?.data });
   const db = fn => change("db", EMPTY, fn);
   // counts tries; over the limit means wait
@@ -42,8 +43,10 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
   async function who(c, d) {
     if (!c.vs) return null; const k = "s/" + sha(c.vs), s = (await store.get(k))?.data; if (!s) return null;
     const dv = c.vd ? sha(c.vd) : "", st = s.r === "emp" && d.staff.find(x => x.id === s.id);
-    const ok = s.exp > Date.now() && (s.r === "cust" ? d.pr.some(p => s.ids.includes(p.id)) : s.r === "owner" ? d.od.some(x => x.h === dv) : st && st.on && st.h && st.h === dv);
-    if (!ok) { await store.del(k); return null; } return { ...s, k, n: s.r === "emp" ? st.name : s.n, dv };
+    const ok = s.exp > Date.now() && (s.r === "cust" ? (s.ph ? mine(d, s.ph).length || d.pr.some(p => p.ph === s.ph) : d.pr.some(p => s.ids.includes(p.id))) : s.r === "owner" ? d.od.some(x => x.h === dv) : st && st.on && st.h && st.h === dv);
+    if (!ok) { await store.del(k); return null; }
+    if (s.ph) { const L = d.pr.filter(p => p.ph === s.ph); return { ...s, k, dv, ids: L.map(p => p.id), code: L[0]?.code ?? "", lead: L.length ? 0 : 1 }; }
+    return { ...s, k, n: s.r === "emp" ? st.name : s.n, dv };
   }
   // each login gets only its own part of the data
   function view(d, m) {
@@ -53,12 +56,13 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
       od: d.od.map(x => ({ id: x.id, n: x.n, d: x.d, me: x.h === m.dv })), oreq: d.oreq && { mk: d.oreq.mk, at: d.oreq.at } };
     if (m.r === "emp") return { ...B, enq: d.enq, vis: d.vis.filter(v => v.d === day()), task: d.task.filter(t => t.who === m.n), att: d.att.filter(a => a.who === m.n), rep: d.rep.filter(r => r.who === m.n),
       pr: d.pr.filter(p => p.who === m.n).map(p => ({ id: p.id, code: p.code, name: p.name, ph: p.ph, svc: p.svc, place: p.place, auth: p.auth, stage: p.stage, docs: p.docs, due: p.due, no: p.no, exp: p.exp, who: p.who, files: f(p), pay: [], msg: [], fee: 0 })) };
+    if (m.lead) return { ...B, enq: mine(d, m.ph).map(e => ({ id: e.id, svc: e.svc, st: e.st, at: e.at ?? "" })) };
     return { ...B, pr: d.pr.filter(p => m.ids.includes(p.id)).map(p => m.full ? { id: p.id, code: p.code, key: p.key, name: p.name, svc: p.svc, stage: p.stage, docs: p.docs, fee: p.fee, pay: p.pay, no: p.no, exp: p.exp, msg: p.msg, files: f(p).filter(x => x.ok) }
       : { id: p.id, code: p.code, svc: p.svc, stage: p.stage, docs: p.docs, files: [], pay: [], msg: [], fee: 0 }) };
   }
-  const pub = m => ({ r: m.r, n: m.r === "cust" ? (m.full ? m.n : m.code) : m.n, by: m.by, full: m.full });
+  const pub = m => ({ r: m.r, n: m.r === "cust" ? (m.full ? m.n : m.lead ? m.n ?? "" : m.code) : m.n, by: m.by, full: m.full, ...(m.lead ? { lead: 1, ph: m.ph } : {}) });
   const log = (d, w, x) => { d.log.unshift({ w, d: x, t: day() + " " + clk() }); d.log.length = Math.min(d.log.length, 60); };
-  const addEnq = (d, e) => { if (!d.enq.some(x => x.ph === e.ph && !["Won", "Lost"].includes(x.st))) d.enq.unshift({ id: ++d.id, st: "New", fu: day(), note: "", ...e }); };
+  const addEnq = (d, e) => { if (!d.enq.some(x => x.ph === e.ph && !["Won", "Lost"].includes(x.st))) d.enq.unshift({ id: ++d.id, st: "New", fu: day(), at: day(), note: "", ...e }); };
 
   const open = { // before login
     async setup(o, c, ip) {
@@ -83,14 +87,14 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
         by = "id"; const k = nid(v), near = d.pr.find(p => k.startsWith(nid(p.code))); if (near) await limit("file" + near.id, "wrong", 15, 864e5, 0);
         L = d.pr.filter(p => fid(p) === k);
         if (!L.length) { await count(ip, "wrong", 10, 9e5); if (near && k.length > nid(near.code).length) await count("file" + near.id, "wrong", 15, 864e5); no(near && k === nid(near.code) ? "Please enter the full file ID, with the last 4 letters." : "This file ID is not found. Try your mobile number."); }
-      } else { if (dig(v).length < 10) no("Please enter a 10 digit mobile number or your file ID."); const p = dig(v); L = d.pr.filter(x => x.ph === p); if (!L.length) return { body: { fresh: 1 } }; }
+      } else { if (dig(v).length < 10) no("Please enter a 10 digit mobile number or your file ID."); const p = dig(v); L = d.pr.filter(x => x.ph === p); if (!L.length) return mine(d, p).length ? { ck: await session({ r: "cust", by: "ph", ph: p, ids: [] }) } : { body: { fresh: 1 } }; }
       const p = L[0]; await db(x => { x.seen[p.ph] = { n: p.name, pl: p.place, d: day() }; });
       return { ck: await session({ r: "cust", code: p.code, by, ids: L.map(x => x.id) }) };
     },
     async join(o, c, ip) {
       const p = ph10(o.ph), n = str(o.n, 60, 1), pl = str(o.pl, 90, 1), svc = str(o.svc, 60, 1); if (!o.ok) no("Please tick the box so that we can save and call you.");
       await limit(ip, "join", 8, 864e5); await limit("all", "join", 150, 864e5);
-      await db(d => { if (!d.seen[p] && !d.pr.some(x => x.ph === p)) d.seen[p] = { n, pl, d: day() }; addEnq(d, { name: n, ph: p, svc, place: pl, src: "Customer login" }); }); return { body: { ok: 1 } };
+      await db(d => { if (!d.seen[p] && !d.pr.some(x => x.ph === p)) d.seen[p] = { n, pl, d: day() }; addEnq(d, { name: n, ph: p, svc, place: pl, src: "Customer login" }); }); return { ck: await session({ r: "cust", by: "ph", ph: p, n, ids: [] }) };
     },
     async web(o, c, ip) {
       const p = ph10(o.ph), n = str(o.n, 60, 1); await limit(ip, "join", 8, 864e5); await limit("all", "join", 150, 864e5);
@@ -100,8 +104,8 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
   const P = (d, m, i) => { const p = d.pr.find(x => x.id == i); if (!p || (m.r === "emp" && p.who !== m.n) || (m.r === "cust" && !(m.full && m.ids.includes(p.id)))) no("Not found.", 404); return p; };
   const at = (a, i) => a.find(x => x.id == i) || no("Not found.", 404), names = d => [...d.staff.filter(s => s.on).map(s => s.name), "Owner"];
   const staff = { // owner and employees
-    E: (d, m, o) => { const e = at(d.enq, o.id); e.st = one(o.st, ES); e.fu = date(o.fu); e.note = str(o.note, 1000); },
-    NE: (d, m, o) => { d.enq.unshift({ id: ++d.id, st: "New", name: str(o.name, 60, 1), ph: ph10(o.ph), svc: str(o.svc, 60, 1), place: str(o.place, 90, 1), src: str(o.src, 30), fu: date(o.fu), note: str(o.note, 1000) }); },
+    E: (d, m, o) => { const e = at(d.enq, o.id); e.st = one(o.st, ES); e.fu = date(o.fu); e.note = str(o.note, 1000); delete e.mn; },
+    NE: (d, m, o) => { d.enq.unshift({ id: ++d.id, st: "New", at: day(), name: str(o.name, 60, 1), ph: ph10(o.ph), svc: str(o.svc, 60, 1), place: str(o.place, 90, 1), src: str(o.src, 30), fu: date(o.fu), note: str(o.note, 1000) }); },
     stage: (d, m, o) => { const p = P(d, m, o.id); if (o.up) { if (p.stage === 2 && p.docs.includes(0)) no("Documents are still missing. Tick them first."); if (p.stage < 7) p.stage++; } else if (p.stage) p.stage--; },
     doc: (d, m, o) => { const p = P(d, m, o.id); const k = Number(o.k); if (!Number.isInteger(k) || k < 0 || k > 6) no("Not found."); p.docs[k] = o.v ? 1 : 0; },
     done: (d, m, o) => { const t = at(d.task, o.id); if (t.who !== m.n) no("Not found.", 404); if (!t.ok) t.ok = 1; },
@@ -164,7 +168,10 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
           const hit = m.by === "ph" ? mine.find(p => fid(p) === nid(o.k)) : mine.find(p => p.ph === dig(o.k));
           if (!hit) { await count(w, "wrong", 15, 864e5); await count(ip, "wrong", 10, 9e5); no("nomatch"); }
           const s = { r: "cust", n: hit.name, code: hit.code, by: m.by, full: 1, ids: d.pr.filter(p => p.ph === hit.ph).map(p => p.id), exp: m.exp }; await store.set(m.k, s, {}); m = { ...m, ...s };
-        } else if (op === "msg") { await limit("msg" + m.ids[0], "msg", 20, 864e5); await db(x => { P(x, m, o.id).msg.push({ by: "c", t: str(o.t, 1500, 1), d: day() }); }); } else no("Not allowed.", 403);
+        } else if (op === "msg") { await limit("msg" + m.ids[0], "msg", 20, 864e5); await db(x => { P(x, m, o.id).msg.push({ by: "c", t: str(o.t, 1500, 1), d: day() }); }); }
+        else if (op === "ask" && m.lead) { await limit(ip, "ask", 15, 864e5); await limit("ask" + m.ph, "ask", 6, 864e5); const t = str(o.t, 1000, 1); await db(x => { const e = mine(x, m.ph)[0] || no("Not found.", 404); (e.msg ??= []).push({ t, d: day() }); e.mn = 1; }); }
+        else if (op === "more" && m.lead) { await limit(ip, "ask", 15, 864e5); await limit("ask" + m.ph, "more", 3, 864e5); const svc = str(o.svc, 60, 1); await db(x => { const L = mine(x, m.ph), e = L[0] || no("Not found.", 404); if (L.some(y => y.svc === svc && y.st === "New")) no("You already asked for this. We will call you."); x.enq.unshift({ id: ++x.id, st: "New", fu: day(), at: day(), note: "", name: e.name, ph: m.ph, svc, place: e.place, src: "Customer login" }); }); }
+        else no("Not allowed.", 403);
       } else {
         const f = Object.hasOwn(staff, op) ? staff[op] : m.r === "owner" && Object.hasOwn(owner, op) ? owner[op] : no("Not allowed.", 403);
         const gone = await db(x => f(x, m, o)); if (Array.isArray(gone)) for (const g of gone) await files.del(g.k);
