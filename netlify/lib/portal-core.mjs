@@ -88,20 +88,20 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
       return { ck: await session({ r: "cust", code: p.code, by, ids: L.map(x => x.id) }) };
     },
     async join(o, c, ip) {
-      const p = ph10(o.ph), n = str(o.n, 60, 1), pl = str(o.pl, 60, 1), svc = str(o.svc, 60, 1); if (!o.ok) no("Please tick the box so that we can save and call you.");
+      const p = ph10(o.ph), n = str(o.n, 60, 1), pl = str(o.pl, 90, 1), svc = str(o.svc, 60, 1); if (!o.ok) no("Please tick the box so that we can save and call you.");
       await limit(ip, "join", 8, 864e5); await limit("all", "join", 150, 864e5);
       await db(d => { if (!d.seen[p] && !d.pr.some(x => x.ph === p)) d.seen[p] = { n, pl, d: day() }; addEnq(d, { name: n, ph: p, svc, place: pl, src: "Customer login" }); }); return { body: { ok: 1 } };
     },
     async web(o, c, ip) {
       const p = ph10(o.ph), n = str(o.n, 60, 1); await limit(ip, "join", 8, 864e5); await limit("all", "join", 150, 864e5);
-      await db(d => addEnq(d, { name: n, ph: p, svc: str(o.svc, 60), place: str(o.pl, 60), note: str(o.note, 500), src: "Website" })); return { body: { ok: 1 } };
+      await db(d => addEnq(d, { name: n, ph: p, svc: str(o.svc, 60), place: str(o.pl, 90), note: str(o.note, 500), src: "Website" })); return { body: { ok: 1 } };
     }
   };
   const P = (d, m, i) => { const p = d.pr.find(x => x.id == i); if (!p || (m.r === "emp" && p.who !== m.n) || (m.r === "cust" && !(m.full && m.ids.includes(p.id)))) no("Not found.", 404); return p; };
   const at = (a, i) => a.find(x => x.id == i) || no("Not found.", 404), names = d => [...d.staff.filter(s => s.on).map(s => s.name), "Owner"];
   const staff = { // owner and employees
     E: (d, m, o) => { const e = at(d.enq, o.id); e.st = one(o.st, ES); e.fu = date(o.fu); e.note = str(o.note, 1000); },
-    NE: (d, m, o) => { d.enq.unshift({ id: ++d.id, st: "New", name: str(o.name, 60, 1), ph: ph10(o.ph), svc: str(o.svc, 60, 1), place: str(o.place, 60, 1), src: str(o.src, 30), fu: date(o.fu), note: str(o.note, 1000) }); },
+    NE: (d, m, o) => { d.enq.unshift({ id: ++d.id, st: "New", name: str(o.name, 60, 1), ph: ph10(o.ph), svc: str(o.svc, 60, 1), place: str(o.place, 90, 1), src: str(o.src, 30), fu: date(o.fu), note: str(o.note, 1000) }); },
     stage: (d, m, o) => { const p = P(d, m, o.id); if (o.up) { if (p.stage === 2 && p.docs.includes(0)) no("Documents are still missing. Tick them first."); if (p.stage < 7) p.stage++; } else if (p.stage) p.stage--; },
     doc: (d, m, o) => { const p = P(d, m, o.id); const k = Number(o.k); if (!Number.isInteger(k) || k < 0 || k > 6) no("Not found."); p.docs[k] = o.v ? 1 : 0; },
     done: (d, m, o) => { const t = at(d.task, o.id); if (t.who !== m.n) no("Not found.", 404); if (!t.ok) t.ok = 1; },
@@ -111,11 +111,11 @@ export function makePortal({ store, files, setupHash, setupEnd }) {
   };
   const owner = { // owner only
     NX: (d, m, o) => { d.ex.unshift({ id: ++d.id, w: str(o.w, 100, 1), amt: num(o.amt), d: date(o.d, 1) }); },
-    NV: (d, m, o) => { if (!/^\d\d:\d\d$/.test(o.t)) no("Please check the time."); d.vis.push({ id: ++d.id, name: str(o.name, 60, 1), place: str(o.place, 60, 1), d: date(o.d, 1), t: o.t, why: str(o.why, 100) }); },
+    NV: (d, m, o) => { if (!/^\d\d:\d\d$/.test(o.t)) no("Please check the time."); d.vis.push({ id: ++d.id, name: str(o.name, 60, 1), place: str(o.place, 90, 1), d: date(o.d, 1), t: o.t, why: str(o.why, 100) }); },
     NT: (d, m, o) => { d.task.unshift({ id: ++d.id, ok: 0, t: str(o.t, 200, 1), who: one(o.who, names(d)), d: date(o.d, 1) }); },
     NS: (d, m, o) => { const name = str(o.name, 40, 1), em = ph10(o.em); if (OWN.includes(em)) no("This is the owner number."); if (name.toLowerCase() === "owner" || d.staff.some(s => s.em === em || s.name.toLowerCase() === name.toLowerCase())) no("This name or number is already added."); d.staff.push({ id: ++d.id, on: 1, name, em, role: str(o.role, 60, 1) }); },
     NP: (d, m, o) => { const e = o.enq && d.enq.find(x => x.id == o.enq); if (e) e.st = "Won"; const y = day().slice(2, 4), n = 1 + Math.max(d["n" + y] ?? 0, 0); d["n" + y] = n;
-      d.pr.unshift({ id: ++d.id, code: `VC-${y}-${String(n).padStart(3, "0")}`, key: code4(), name: str(o.name, 60, 1), ph: ph10(o.ph), svc: str(o.svc, 60, 1), place: str(o.place, 60, 1), auth: str(o.auth, 60), fee: num(o.fee, 0), due: date(o.due), stage: 0, docs: [0, 0, 0, 0, 0, 0, 0], pay: [], no: "", exp: "", who: "Owner", files: [], msg: [] }); },
+      d.pr.unshift({ id: ++d.id, code: `VC-${y}-${String(n).padStart(3, "0")}`, key: code4(), name: str(o.name, 60, 1), ph: ph10(o.ph), svc: str(o.svc, 60, 1), place: str(o.place, 90, 1), auth: str(o.auth, 60), fee: num(o.fee, 0), due: date(o.due), stage: 0, docs: [0, 0, 0, 0, 0, 0, 0], pay: [], no: "", exp: "", who: "Owner", files: [], msg: [] }); },
     NM: (d, m, o) => { const p = P(d, m, o.p), a = num(o.amt), b = p.fee - p.pay.reduce((x, y) => x + y.amt, 0); if (a > b) no("This is more than the balance of ₹" + b.toLocaleString("en-IN") + "."); p.rn = (p.rn ?? 0) + 1; p.pay.push({ id: ++d.id, r: p.rn, amt: a, d: date(o.d, 1), m: one(o.m, PAY) }); },
     EW: (d, m, o) => { const p = P(d, m, o.id); p.who = o.who === p.who ? p.who : one(o.who, names(d)); p.due = date(o.due); p.no = str(o.no, 60); p.exp = date(o.exp); const f = num(o.fee, 0); if (f < p.pay.reduce((x, y) => x + y.amt, 0)) no("The fee cannot be less than the money already received."); p.fee = f; p.name = str(o.name, 60, 1); p.ph = ph10(o.ph); },
     NO: (d, m, o) => { P(d, m, o.id).msg.push({ by: "o", t: str(o.t, 1500, 1), d: day() }); },
