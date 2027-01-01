@@ -103,4 +103,5 @@ $("#bk3").onclick=$("#bk4").onclick=$("#bkl").onclick=()=>{show("#s1");er.textCo
 /* fresh data when the page is opened again, and every minute */
 async function refresh(){if($("#app").hidden||busy||dg.open||V.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;try{await api("me");if(!dg.open)draw()}catch(e){if(e.s===401)oops(e)}}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});setInterval(()=>{if(!document.hidden)refresh()},6e4);
-role="cust";setR();{const m=location.hash.match(/^#setup=([\w-]+)$/);if(m){key=m[1];history.replaceState(null,"",location.pathname);show("#s0")}else api("me").then(into).catch(()=>{})}
+function setup(){const m=location.hash.match(/#setup=([\w-]+)/);if(!m)return false;history.replaceState(null,"",location.pathname);shut();key=m[1];show("#s0");return true}
+addEventListener("hashchange",setup);role="cust";setR();if(!setup())api("me").then(j=>{if($("#s0").hidden)into(j)}).catch(()=>{})
